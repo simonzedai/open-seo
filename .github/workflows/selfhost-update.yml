@@ -1,0 +1,177 @@
+name: Self-host update
+
+# Merges the latest upstream OpenSEO into this fork's main, checks it, and
+# deploys it to the Cloudflare self-host. Started from the app's update banner
+# or by hand. A merge conflict or a failed check stops it before the deploy.
+# Each run records its progress in the app's KV (selfhost-ops:update-run), and
+# the app shows it in the banner.
+#
+# Setup (once), on top of selfhost-backup.yml's:
+#   - secret SELFHOST_DEPLOY_CLOUDFLARE_API_TOKEN: the permissions the Alchemy
+#     stack uses (docs/maintainers/production-deployment.md)
+#   - secret SELFHOST_ENV_FILE: the full contents of .env.selfhost
+#   - secret SELFHOST_UPDATE_GITHUB_TOKEN: fine-grained token for this
+#     repository with Contents and Workflows read/write. Pushing a merge that
+#     touches .github/workflows needs Workflows, which GITHUB_TOKEN can't have.
+#   - variable SELFHOST_URL: the app's public URL (https://seo.example.com)
+#
+# This repository may be public: never print secrets or database contents.
+
+on:
+  workflow_dispatch:
+    inputs:
+      redeploy:
+        description: Deploy even when upstream has nothing new (after changing this fork's own code)
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: selfhost-update
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: vars.SELFHOST_URL != '' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/selfhost-backup.yml
+    secrets: inherit
+
+  update:
+    needs: backup
+    # Runs after a failed backup too, but only to report it to the app.
+    if: ${{ !cancelled() && needs.backup.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      STAGE: ${{ vars.SELFHOST_STAGE || 'selfhost' }}
+      SELFHOST_URL: ${{ vars.SELFHOST_URL }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      UPSTREAM: https://github.com/every-app/open-seo.git
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Report the update as running
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELFHOST_DEPLOY_CLOUDFLARE_API_TOKEN }}
+        run: |
+          # node, not jq: Knip checks the binaries workflows call.
+          namespace_id=$(pnpm exec wrangler kv namespace list | node -e '
+            const list = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            console.log(list.find((ns) => ns.title === process.argv[1])?.id ?? "");
+          ' "open-seo-kv-$STAGE")
+          test -n "$namespace_id"
+          echo "KV_NAMESPACE_ID=$namespace_id" >> "$GITHUB_ENV"
+          pnpm exec wrangler kv key put selfhost-ops:update-run \
+            "$(node -p 'JSON.stringify({status: "running", at: new Date().toISOString(), runUrl: process.env.RUN_URL})')" \
+            --namespace-id "$namespace_id" --remote
+
+      - name: Require the pre-update backup
+        env:
+          BACKUP_RESULT: ${{ needs.backup.result }}
+        run: |
+          if [ "$BACKUP_RESULT" != success ]; then
+            echo "FAILURE_REASON=the backup before the update failed, so nothing was changed" >> "$GITHUB_ENV"
+            exit 1
+          fi
+
+      - name: Merge upstream
+        env:
+          REDEPLOY: ${{ inputs.redeploy }}
+        run: |
+          echo "FAILURE_REASON=the upstream merge failed" >> "$GITHUB_ENV"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git fetch --no-tags "$UPSTREAM" main
+          if git merge-base --is-ancestor FETCH_HEAD HEAD; then
+            echo "Already up to date with upstream."
+            if [ "$REDEPLOY" != true ]; then echo "UP_TO_DATE=1" >> "$GITHUB_ENV"; fi
+            exit 0
+          fi
+          if ! git merge --no-edit FETCH_HEAD; then
+            conflicts=$(git diff --name-only --diff-filter=U | xargs)
+            echo "FAILURE_REASON=merge conflict with this fork's changes in: $conflicts" >> "$GITHUB_ENV"
+            { echo "### Merge conflict"; git diff --name-only --diff-filter=U | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+      - name: Check the merged code
+        if: env.UP_TO_DATE != '1'
+        run: |
+          echo "FAILURE_REASON=the merged code failed its checks" >> "$GITHUB_ENV"
+          pnpm install --frozen-lockfile
+          pnpm exec tsc --noEmit
+          pnpm exec vitest run src/server/features/selfhost-ops
+
+      - name: Deploy
+        if: env.UP_TO_DATE != '1'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELFHOST_DEPLOY_CLOUDFLARE_API_TOKEN }}
+          SELFHOST_ENV_FILE: ${{ secrets.SELFHOST_ENV_FILE }}
+        run: |
+          echo "FAILURE_REASON=the deploy failed, so the site still runs the previous version" >> "$GITHUB_ENV"
+          # GitHub masks a multi-line secret as a whole; mask each value too.
+          while IFS='=' read -r _ value; do
+            value="${value#[\"\']}" && value="${value%[\"\']}"
+            if [ "${#value}" -ge 8 ]; then echo "::add-mask::$value"; fi
+          done <<< "$SELFHOST_ENV_FILE"
+          (umask 077 && printf '%s\n' "$SELFHOST_ENV_FILE" > .env.selfhost)
+          pnpm deploy:selfhost --yes
+          rm -f .env.selfhost
+
+      # Cloudflare Access must still answer before the app: a login redirect
+      # (browsers) or 401 (API clients), never the app itself.
+      - name: Check the app is still behind Cloudflare Access
+        if: env.UP_TO_DATE != '1'
+        run: |
+          echo "FAILURE_REASON=the new version deployed, but the Cloudflare Access check failed — check the site now" >> "$GITHUB_ENV"
+          for path in / /api/health /mcp; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' "$SELFHOST_URL$path")
+            echo "$path -> $code"
+            case "$code" in 302|401) ;; *) exit 1 ;; esac
+          done
+
+      - name: Push and tag
+        if: env.UP_TO_DATE != '1'
+        env:
+          GITHUB_PUSH_TOKEN: ${{ secrets.SELFHOST_UPDATE_GITHUB_TOKEN }}
+        run: |
+          echo "FAILURE_REASON=the new version is live, but pushing it to main failed" >> "$GITHUB_ENV"
+          version=$(node -p "require('./package.json').version")
+          tag="deployed-$(date -u +%Y-%m-%d-%H%M)"
+          git tag -a "$tag" -m "Automatic update to v$version"
+          remote="https://x-access-token:${GITHUB_PUSH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push "$remote" HEAD:main "$tag"
+          echo "Deployed v$version, tagged $tag" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clear the update status
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELFHOST_DEPLOY_CLOUDFLARE_API_TOKEN }}
+        run: |
+          pnpm exec wrangler kv key delete selfhost-ops:update-run \
+            --namespace-id "$KV_NAMESPACE_ID" --remote
+
+      - name: Report the failure
+        if: (failure() || cancelled()) && env.KV_NAMESPACE_ID != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.SELFHOST_DEPLOY_CLOUDFLARE_API_TOKEN }}
+        run: |
+          rm -f .env.selfhost
+          pnpm exec wrangler kv key put selfhost-ops:update-run \
+            "$(node -p 'JSON.stringify({status: "failed", at: new Date().toISOString(), runUrl: process.env.RUN_URL, reason: process.env.FAILURE_REASON || "the run was cancelled"})')" \
+            --namespace-id "$KV_NAMESPACE_ID" --remote

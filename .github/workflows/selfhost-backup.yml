@@ -18,6 +18,8 @@ on:
   schedule:
     - cron: "17 1 * * *"
   workflow_dispatch:
+  # selfhost-update.yml backs up before every update.
+  workflow_call:
 
 permissions: {}
 
@@ -61,6 +63,8 @@ jobs:
           namespace_id=$(wrangler kv namespace list \
             | jq -r --arg title "open-seo-kv-$STAGE" '.[] | select(.title == $title) | .id')
           test -n "$namespace_id"
+          # The repository tells the app where to start selfhost-update.yml.
           wrangler kv key put selfhost-ops:last-backup \
-            "{\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" \
+            "$(jq -cn --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              --arg repo "$GITHUB_REPOSITORY" '{at: $at, repo: $repo}')" \
             --namespace-id "$namespace_id" --remote

@@ -47,4 +47,19 @@ describe("SelfHostOpsService.getStatus", () => {
       new Date(NOW - 40 * HOUR_MS).toISOString(),
     );
   });
+
+  it("reports an update that stopped reporting progress as failed", async () => {
+    kv.set(
+      "selfhost-ops:update-run",
+      JSON.stringify({
+        status: "running",
+        at: new Date(NOW - HOUR_MS).toISOString(),
+        runUrl: "https://github.com/owner/repo/actions/runs/1",
+      }),
+    );
+
+    const { updateRun } = await SelfHostOpsService.getStatus(NOW);
+
+    expect(updateRun?.status).toBe("failed");
+  });
 });
