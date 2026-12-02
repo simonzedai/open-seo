@@ -29,6 +29,7 @@ import {
   formatPosition,
 } from "@/client/features/search-performance/SearchPerformanceColumns";
 import { getPortfolioOverview } from "@/serverFunctions/portfolio";
+import { VisibilityHistoryPanel } from "./VisibilityHistoryPanel";
 import { AUDIT_ISSUE_TYPES } from "@/shared/audit-issues";
 
 type Overview = Awaited<ReturnType<typeof getPortfolioOverview>>;
@@ -37,10 +38,12 @@ type Pair = { current: number | null; previous: number | null };
 
 const VS = "vs the previous 28 days";
 
+const ISSUE_TITLES: Record<string, string | undefined> = Object.fromEntries(
+  Object.entries(AUDIT_ISSUE_TYPES).map(([key, value]) => [key, value.title]),
+);
+
 function issueTitle(issueType: string) {
-  return issueType in AUDIT_ISSUE_TYPES
-    ? AUDIT_ISSUE_TYPES[issueType as keyof typeof AUDIT_ISSUE_TYPES].title
-    : issueType;
+  return ISSUE_TITLES[issueType] ?? issueType;
 }
 const CLICKS = [
   {
@@ -123,6 +126,7 @@ export function AllSitesPage() {
             {query.data.sites.map((site) => (
               <SiteCard key={site.projectId} site={site} />
             ))}
+            <VisibilityHistoryPanel sites={query.data.sites} />
           </div>
         )}
       </PageFrame>
