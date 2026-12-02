@@ -45,7 +45,8 @@ export function CompetitorAdder({
         }}
       >
         <input
-          className="o-input h-8 w-64 max-w-full"
+          className="o-input h-8"
+          style={{ width: "16rem", maxWidth: "100%" }}
           placeholder="competitor.gr"
           aria-label="Competitor's website"
           value={domain}
@@ -70,7 +71,7 @@ export function CompetitorAdder({
         >
           Suggest from Google
         </Btn>
-        <span className="o-grow" />
+        <span className="flex-1" />
         <Link
           to="/p/$projectId/context"
           params={{ projectId }}
@@ -108,7 +109,7 @@ export function CompetitorAdder({
                     ? ""
                     : ` · ${fmtInt(s.totalKeywords)} in total`}
                 </span>
-                <span className="o-grow" />
+                <span className="flex-1" />
                 <Btn
                   size="sm"
                   icon={<PlusIcon aria-hidden />}
