@@ -16,6 +16,7 @@ import {
   formatDay,
 } from "@/client/features/dashboard/parts";
 import { getCompetitorGap, getGapCompetitors } from "@/serverFunctions/gap";
+import { CompetitorAdder } from "./CompetitorAdder";
 import { GapResults, type GapTab } from "./GapResults";
 import { DomainToggle } from "./VisibilityHistoryPanel";
 
@@ -69,24 +70,6 @@ export function CompetitorGapPage({ projectId }: { projectId: string }) {
             }
           >
             The gap compares your website with your competitors&rsquo;.
-          </SectionMessage>
-        </Panel>
-      ) : competitors.data.competitors.length === 0 ? (
-        <Panel>
-          <SectionMessage
-            title="No competitors yet"
-            actions={
-              <Link
-                to="/p/$projectId/context"
-                params={{ projectId }}
-                className="o-btn o-btn-primary"
-              >
-                Add competitors
-              </Link>
-            }
-          >
-            Add the sites you compete with to the project&rsquo;s context, then
-            compare them here.
           </SectionMessage>
         </Panel>
       ) : (
@@ -187,7 +170,16 @@ function GapWorkspace({
               />
             );
           })}
+          {competitors.length ? null : (
+            <p className="text-[13px] text-[var(--o-ink-2)]">
+              No competitors yet. Add the sites you compete with below.
+            </p>
+          )}
         </div>
+        <CompetitorAdder
+          projectId={projectId}
+          listed={competitors.map((c) => c.domain)}
+        />
       </Panel>
 
       {!requested.length ? null : gap.isError ? (

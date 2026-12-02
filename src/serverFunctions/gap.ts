@@ -59,3 +59,18 @@ export const getCompetitorGap = createServerFn({ method: "POST" })
       data.competitors,
     );
   });
+
+/** Sites ranking beside the project's site that it doesn't list yet. Paid. */
+export const suggestGapCompetitors = createServerFn({ method: "POST" })
+  .middleware(requireProjectContext)
+  .validator(z.object({ projectId: z.string().min(1) }))
+  .handler(async ({ context }) => {
+    await assertSelfHost();
+    const project: Project = context.project;
+    if (!project.domain)
+      throw new AppError("VALIDATION_ERROR", "Add your website first.");
+    return GapService.suggestCompetitors({
+      ...project,
+      domain: project.domain,
+    });
+  });

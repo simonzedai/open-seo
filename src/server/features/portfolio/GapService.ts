@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { sortBy } from "remeda";
 import { z } from "zod";
+import { CompetitorSuggestionService } from "@/server/features/portfolio/CompetitorSuggestionService";
 import { ProjectContextRepository } from "@/server/features/project-context/repositories/ProjectContextRepository";
 import { dataforseoPost } from "@/server/lib/dataforseo/core";
 import { assertOk, parseTaskItems } from "@/server/lib/dataforseo/envelope";
@@ -212,7 +213,14 @@ async function projectScope(project: {
 }) {
   const competitors = (
     await ProjectContextRepository.listCompetitors(project.id)
-  ).map((c) => normalizeDomainInput(c.domain, true));
+  ).flatMap((c) => {
+    // A domain typed by hand may not parse: skip it rather than fail the page.
+    try {
+      return [normalizeDomainInput(c.domain, true)];
+    } catch {
+      return [];
+    }
+  });
   const site = normalizeDomainInput(project.domain, true);
   return {
     scope: {
@@ -239,6 +247,12 @@ export const GapService = {
         })),
       ),
     };
+  },
+
+  /** Sites ranking beside the site that the project doesn't list. ~$0.02. */
+  async suggestCompetitors(project: GapProject) {
+    const { scope, competitors } = await projectScope(project);
+    return CompetitorSuggestionService.suggest(scope, competitors);
   },
 
   async compare(project: GapProject, requested: string[]) {

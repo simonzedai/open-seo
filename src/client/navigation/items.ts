@@ -18,6 +18,7 @@ import { GoogleGlyphMuted } from "@/client/features/gsc/GoogleGlyph";
 import {
   allSitesNavItem,
   gapNavItem,
+  toxicLinksNavItem,
 } from "@/client/features/portfolio/navItem";
 
 const projectNavItems = [
@@ -159,6 +160,7 @@ export function getProjectNavGroups(projectId: string) {
         byPath("/p/$projectId/local-seo"),
         byPath("/p/$projectId/saved"),
         byPath("/p/$projectId/audit"),
+        toxicLinksNavItem(projectId),
       ],
     },
     {

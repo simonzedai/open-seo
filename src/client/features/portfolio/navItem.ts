@@ -1,4 +1,8 @@
-import { StackIcon, UsersThreeIcon } from "@phosphor-icons/react";
+import {
+  ShieldWarningIcon,
+  StackIcon,
+  UsersThreeIcon,
+} from "@phosphor-icons/react";
 import { linkOptions } from "@tanstack/react-router";
 
 // Lives here, not in navigation/items.ts, so that file carries only a one-line
@@ -16,5 +20,15 @@ export function gapNavItem(projectId: string) {
     search: {},
     label: "Competitor Gap",
     icon: UsersThreeIcon,
+  });
+}
+
+export function toxicLinksNavItem(projectId: string) {
+  return linkOptions({
+    to: "/p/$projectId/toxic-links" as const,
+    params: { projectId },
+    search: {},
+    label: "Toxic Links",
+    icon: ShieldWarningIcon,
   });
 }
