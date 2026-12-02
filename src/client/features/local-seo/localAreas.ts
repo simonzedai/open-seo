@@ -8,6 +8,9 @@ export const LOCAL_AREAS = {
   town: { name: "Town", gridSize: 3, spacingKm: 2 },
   city: { name: "City", gridSize: 5, spacingKm: 2 },
   metro: { name: "Metro area", gridSize: 5, spacingKm: 5 },
+  // Fork: a whole district (e.g. a peninsula) at the 10 km spacing the
+  // server allows; same 25 searches per keyword as Metro.
+  region: { name: "Region", gridSize: 5, spacingKm: 7.5 },
 } as const;
 export type LocalArea = keyof typeof LOCAL_AREAS;
 
