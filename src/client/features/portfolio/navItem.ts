@@ -1,4 +1,4 @@
-import { StackIcon } from "@phosphor-icons/react";
+import { StackIcon, UsersThreeIcon } from "@phosphor-icons/react";
 import { linkOptions } from "@tanstack/react-router";
 
 // Lives here, not in navigation/items.ts, so that file carries only a one-line
@@ -8,3 +8,13 @@ export const allSitesNavItem = linkOptions({
   label: "All sites",
   icon: StackIcon,
 });
+
+export function gapNavItem(projectId: string) {
+  return linkOptions({
+    to: "/p/$projectId/gap" as const,
+    params: { projectId },
+    search: {},
+    label: "Competitor Gap",
+    icon: UsersThreeIcon,
+  });
+}

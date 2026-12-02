@@ -274,7 +274,7 @@ function HistoryCharts({ history }: { history: History }) {
 }
 
 /** A domain's line on the chart: lit with its line colour when shown. */
-function DomainToggle({
+export function DomainToggle({
   domain,
   color,
   on,
