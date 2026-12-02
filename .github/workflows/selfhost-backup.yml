@@ -1,0 +1,66 @@
+name: Self-host backup
+
+# Daily export of a Cloudflare self-host's D1 database to a private R2 bucket.
+# Opt-in: runs only where the SELFHOST_BACKUP_BUCKET repository variable is set.
+# After each backup it records the time in the app's KV, and the app warns in
+# its banner when that record goes stale.
+#
+# Setup (once):
+#   - a private R2 bucket with a lifecycle rule that expires old backups
+#   - secret SELFHOST_BACKUP_CLOUDFLARE_API_TOKEN: Account > D1 Edit,
+#     Workers R2 Storage Edit, Workers KV Storage Edit
+#   - variables CLOUDFLARE_ACCOUNT_ID and SELFHOST_BACKUP_BUCKET
+#   - optional SELFHOST_STAGE when the stage isn't "selfhost"
+#
+# This repository may be public: never print database contents in these logs.
+
+on:
+  schedule:
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: selfhost-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: vars.SELFHOST_BACKUP_BUCKET != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.SELFHOST_BACKUP_CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      STAGE: ${{ vars.SELFHOST_STAGE || 'selfhost' }}
+      BUCKET: ${{ vars.SELFHOST_BACKUP_BUCKET }}
+    steps:
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Install wrangler
+        run: npm install --global wrangler@4.105.0
+
+      - name: Export the database
+        run: |
+          wrangler d1 export "open-seo-db-$STAGE" --remote --output backup.sql
+          test -s backup.sql
+          gzip -9 backup.sql
+
+      - name: Upload to R2
+        run: |
+          key="openseo-$(date -u +%Y-%m-%dT%H%M%SZ).sql.gz"
+          wrangler r2 object put "$BUCKET/$key" --file backup.sql.gz \
+            --content-type application/gzip --remote
+          echo "Stored $key ($(stat -c %s backup.sql.gz) bytes)"
+
+      - name: Record the backup for the app
+        run: |
+          namespace_id=$(wrangler kv namespace list \
+            | jq -r --arg title "open-seo-kv-$STAGE" '.[] | select(.title == $title) | .id')
+          test -n "$namespace_id"
+          wrangler kv key put selfhost-ops:last-backup \
+            "{\"at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" \
+            --namespace-id "$namespace_id" --remote

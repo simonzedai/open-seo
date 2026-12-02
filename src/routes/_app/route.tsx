@@ -4,6 +4,7 @@ import { useHostedAuthRouteGuard } from "@/client/features/auth/useHostedAuthRou
 import { prefetchBillingAccount } from "@/client/features/billing/billingAccountQuery";
 import { FreePlanBanner } from "@/client/features/billing/FreePlanBanner";
 import { TermsUpdateBanner } from "@/client/features/auth/TermsUpdateBanner";
+import { SelfHostOpsBanner } from "@/client/features/selfhost-ops/SelfHostOpsBanner";
 import { PageLoading } from "@/client/components/Spinner";
 import { getLastProjectId } from "@/client/lib/active-project";
 import { AuthenticatedAppLayout } from "@/client/layout/AppShell";
@@ -51,7 +52,9 @@ function AppRouteLayout() {
             <TermsUpdateBanner />
             {projectId ? <FreePlanBanner /> : null}
           </>
-        ) : undefined
+        ) : (
+          <SelfHostOpsBanner />
+        )
       }
     >
       <Outlet />
