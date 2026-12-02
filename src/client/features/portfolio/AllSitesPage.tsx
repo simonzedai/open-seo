@@ -29,12 +29,19 @@ import {
   formatPosition,
 } from "@/client/features/search-performance/SearchPerformanceColumns";
 import { getPortfolioOverview } from "@/serverFunctions/portfolio";
+import { AUDIT_ISSUE_TYPES } from "@/shared/audit-issues";
 
 type Overview = Awaited<ReturnType<typeof getPortfolioOverview>>;
 type Site = Overview["sites"][number];
 type Pair = { current: number | null; previous: number | null };
 
 const VS = "vs the previous 28 days";
+
+function issueTitle(issueType: string) {
+  return issueType in AUDIT_ISSUE_TYPES
+    ? AUDIT_ISSUE_TYPES[issueType as keyof typeof AUDIT_ISSUE_TYPES].title
+    : issueType;
+}
 const CLICKS = [
   {
     key: "clicks",
@@ -312,7 +319,7 @@ function SiteCard({ site }: { site: Site }) {
             <Fact icon={<StethoscopeIcon aria-hidden />}>
               <span>
                 {audit.topIssue
-                  ? `${audit.topIssue.count} pages: ${audit.topIssue.issueType.replaceAll("_", " ")}`
+                  ? `${issueTitle(audit.topIssue.issueType)}: ${audit.topIssue.count} pages`
                   : "No issues found"}{" "}
                 <span className="text-[var(--o-ink-3)]">
                   · audit {formatDay(audit.startedAt)}
