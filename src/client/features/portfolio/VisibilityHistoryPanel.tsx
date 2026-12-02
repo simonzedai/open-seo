@@ -237,7 +237,7 @@ function HistoryCharts({ history }: { history: History }) {
             <DomainToggle
               key={c.domain}
               domain={c.domain}
-              color={index > 0 ? `var(--color-d${index})` : undefined}
+              color={index > 0 ? config[`d${index}`]?.color : undefined}
               on={index > 0}
               onToggle={() => toggle(c.domain)}
               title={`${fmtInt(latest(c.months, metric))} last month`}
