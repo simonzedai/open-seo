@@ -15,6 +15,7 @@ import {
 } from "@phosphor-icons/react";
 import { linkOptions } from "@tanstack/react-router";
 import { GoogleGlyphMuted } from "@/client/features/gsc/GoogleGlyph";
+import { allSitesNavItem } from "@/client/features/portfolio/navItem";
 
 const projectNavItems = [
   {
@@ -128,7 +129,7 @@ export function getProjectNavGroups(projectId: string) {
   return [
     {
       label: "Overview",
-      items: [byPath("/p/$projectId")],
+      items: [byPath("/p/$projectId"), allSitesNavItem],
     },
     {
       label: "Research",

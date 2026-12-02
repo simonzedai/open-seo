@@ -104,6 +104,15 @@ jobs:
             exit 0
           fi
           if ! git merge --no-edit FETCH_HEAD; then
+            # The route tree is generated: when this fork's routes are its only
+            # conflict, take upstream's; the deploy's build regenerates it with
+            # both sets of routes and the push step commits the result.
+            if [ "$(git diff --name-only --diff-filter=U)" = "src/routeTree.gen.ts" ]; then
+              git checkout --theirs src/routeTree.gen.ts
+              git add src/routeTree.gen.ts
+              git commit --no-edit
+              exit 0
+            fi
             conflicts=$(git diff --name-only --diff-filter=U | xargs)
             echo "FAILURE_REASON=merge conflict with this fork's changes in: $conflicts" >> "$GITHUB_ENV"
             { echo "### Merge conflict"; git diff --name-only --diff-filter=U | sed 's/^/- /'; } >> "$GITHUB_STEP_SUMMARY"
@@ -115,8 +124,10 @@ jobs:
         run: |
           echo "FAILURE_REASON=the merged code failed its checks" >> "$GITHUB_ENV"
           pnpm install --frozen-lockfile
-          pnpm exec tsc --noEmit
           pnpm exec vitest run src/server/features/selfhost-ops
+
+      # deploy:selfhost builds first (regenerating the route tree), then
+      # typechecks, and deploys only if both pass.
 
       - name: Deploy
         if: env.UP_TO_DATE != '1'
@@ -124,7 +135,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.SELFHOST_DEPLOY_CLOUDFLARE_API_TOKEN }}
           SELFHOST_ENV_FILE: ${{ secrets.SELFHOST_ENV_FILE }}
         run: |
-          echo "FAILURE_REASON=the deploy failed, so the site still runs the previous version" >> "$GITHUB_ENV"
+          echo "FAILURE_REASON=the build, typecheck or deploy failed, so the site still runs the previous version" >> "$GITHUB_ENV"
           # GitHub masks a multi-line secret as a whole; mask each value too.
           while IFS='=' read -r _ value; do
             value="${value#[\"\']}" && value="${value%[\"\']}"
@@ -152,6 +163,8 @@ jobs:
           GITHUB_PUSH_TOKEN: ${{ secrets.SELFHOST_UPDATE_GITHUB_TOKEN }}
         run: |
           echo "FAILURE_REASON=the new version is live, but pushing it to main failed" >> "$GITHUB_ENV"
+          git add src/routeTree.gen.ts
+          git diff --cached --quiet || git commit -m "Regenerate the route tree"
           version=$(node -p "require('./package.json').version")
           tag="deployed-$(date -u +%Y-%m-%d-%H%M)"
           git tag -a "$tag" -m "Automatic update to v$version"
