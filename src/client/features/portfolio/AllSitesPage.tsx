@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   CaretRightIcon,
+  FacebookLogoIcon,
+  InstagramLogoIcon,
   MapPinIcon,
   SparkleIcon,
   StethoscopeIcon,
@@ -206,7 +208,7 @@ function Totals({ sites }: { sites: Site[] }) {
 }
 
 function SiteCard({ site }: { site: Site }) {
-  const { search, organic, rankings, ai, local, audit } = site;
+  const { search, organic, rankings, ai, local, audit, social } = site;
   return (
     <DashPanel
       id={`site-${site.projectId}`}
@@ -319,6 +321,35 @@ function SiteCard({ site }: { site: Site }) {
               />
             </Fact>
           ) : null}
+          {social?.map((account) => (
+            <Fact
+              key={account.url}
+              icon={
+                account.network === "instagram" ? (
+                  <InstagramLogoIcon aria-hidden />
+                ) : (
+                  <FacebookLogoIcon aria-hidden />
+                )
+              }
+            >
+              <span>
+                <a
+                  href={account.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="hover:underline"
+                >
+                  {account.name}
+                </a>
+                : {show(account.followers, formatCount)} followers · reach{" "}
+                {show(account.reach.current, formatCount)}
+              </span>
+              <Delta
+                change={pct(account.reach)}
+                label="Accounts reached, vs the previous 28 days"
+              />
+            </Fact>
+          ))}
           {audit ? (
             <Fact icon={<StethoscopeIcon aria-hidden />}>
               <span>

@@ -16,6 +16,7 @@ import {
 } from "@/server/features/gsc/services/GscService";
 import { LocalSeoRepository } from "@/server/features/local-seo/repositories/LocalSeoRepository";
 import { listProjects } from "@/server/features/projects/services/projects";
+import { SocialService } from "@/server/features/portfolio/SocialService";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
 import { Ga4ReportError } from "@/server/lib/ga4Errors";
 import { LocalScanStatus } from "@/shared/local-seo";
@@ -24,7 +25,8 @@ import { LocalScanStatus } from "@/shared/local-seo";
 // app already has. Google Search Console and GA4 are Google's free APIs; every
 // other section reads stored results. Nothing here calls DataForSEO, and
 // nothing reconciles running jobs (the AI and local tracker services do), so
-// opening the page never spends credits or changes state.
+// opening the page never spends credits or changes state. Social numbers come
+// from Meta's free Graph API (SocialService).
 
 /** A number this period and the one before, for the page's deltas. */
 type Pair = { current: number | null; previous: number | null };
@@ -61,6 +63,7 @@ type PortfolioSite = {
     startedAt: string;
     topIssue: { issueType: string; severity: string; count: number } | null;
   } | null;
+  social: Awaited<ReturnType<typeof SocialService.getForDomain>>;
   /** Sections that failed to load (not ones that aren't set up). */
   failed: string[];
 };
@@ -276,14 +279,16 @@ async function getSite(project: {
       return null;
     }
   };
-  const [search, organic, rankings, ai, local, audit] = await Promise.all([
-    attempt("Search Console", () => getSearch(project.id)),
-    attempt("Google Analytics", () => getOrganic(project.id)),
-    attempt("Rankings", () => getRankings(project.id, project.domain)),
-    attempt("AI visibility", () => getAi(project.id)),
-    attempt("Local SEO", () => getLocal(project.id)),
-    attempt("Site audit", () => getAudit(project.id, project.domain)),
-  ]);
+  const [search, organic, rankings, ai, local, audit, social] =
+    await Promise.all([
+      attempt("Search Console", () => getSearch(project.id)),
+      attempt("Google Analytics", () => getOrganic(project.id)),
+      attempt("Rankings", () => getRankings(project.id, project.domain)),
+      attempt("AI visibility", () => getAi(project.id)),
+      attempt("Local SEO", () => getLocal(project.id)),
+      attempt("Site audit", () => getAudit(project.id, project.domain)),
+      attempt("Social", () => SocialService.getForDomain(project.domain)),
+    ]);
   return {
     projectId: project.id,
     name: project.name,
@@ -294,6 +299,7 @@ async function getSite(project: {
     ai,
     local,
     audit,
+    social,
     failed,
   };
 }
