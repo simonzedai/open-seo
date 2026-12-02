@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { sortBy } from "remeda";
 import {
   DataGrid,
   Difficulty,
@@ -11,6 +13,7 @@ import {
   Seg,
   fmtInt,
   type GridColumn,
+  type GridSort,
 } from "@/client/components/optic";
 import type { getCompetitorGap } from "@/serverFunctions/gap";
 import type { KeywordIntent } from "@/types/keywords";
@@ -21,7 +24,27 @@ type GapLink = Gap["links"][number];
 export type GapTab = "missing" | "weaker" | "links";
 
 // DataForSEO's spam score runs 0–100; from here a link is more likely to hurt.
-const SPAM_WARN = 30;
+const SPAM_WARN = 20;
+// Ascending sorts start with the best position or easiest keyword.
+const DEFAULT_DIR: Record<string, GridSort["dir"]> = { volume: "desc" };
+
+/** Rows sorted by a column, those without a value for it last. */
+function sortKeywords(rows: GapKeyword[], sort: GridSort | undefined) {
+  if (!sort) return rows;
+  const value = (row: GapKeyword) =>
+    sort.field === "volume"
+      ? row.volume
+      : sort.field === "difficulty"
+        ? row.difficulty
+        : (row.competitors.find((c) => c.domain === sort.field)?.rank ?? null);
+  return [
+    ...sortBy(
+      rows.filter((row) => value(row) !== null),
+      [(row) => value(row) ?? 0, sort.dir],
+    ),
+    ...rows.filter((row) => value(row) === null),
+  ];
+}
 
 function isIntent(value: string | null): value is KeywordIntent {
   return value !== null && Object.hasOwn(INTENT_LABEL, value);
@@ -39,6 +62,13 @@ export function GapResults({
   tab: GapTab;
   onTab: (tab: GapTab) => void;
 }) {
+  const [sort, setSort] = useState<GridSort>();
+  const onSort = (field: string) =>
+    setSort((current) =>
+      current?.field === field
+        ? { field, dir: current.dir === "asc" ? "desc" : "asc" }
+        : { field, dir: DEFAULT_DIR[field] ?? "asc" },
+    );
   const positions: GridColumn<GapKeyword>[] = gap.compared.map((domain) => ({
     id: domain,
     header: (
@@ -49,7 +79,8 @@ export function GapResults({
     ),
     width: "minmax(96px, 150px)",
     align: "end",
-    help: `${domain}'s position on Google`,
+    sortable: true,
+    help: `${domain}'s position on Google. Sort to see its keywords first.`,
     cell: (row) => {
       const ranking = row.competitors.find((c) => c.domain === domain);
       if (!ranking?.rank) return <span className="o-nil">–</span>;
@@ -90,6 +121,7 @@ export function GapResults({
       header: "Volume",
       width: "88px",
       align: "end",
+      sortable: true,
       help: "Average monthly Google searches",
       cell: (row) =>
         row.volume === null ? (
@@ -102,6 +134,7 @@ export function GapResults({
       id: "difficulty",
       header: "KD",
       width: "72px",
+      sortable: true,
       help: "How hard it is to reach the top 10, 0–100",
       hideBelow: 720,
       cell: (row) => <Difficulty value={row.difficulty} />,
@@ -214,7 +247,7 @@ export function GapResults({
           ? `Keywords they rank for and ${gap.site} doesn't, the ones more of them share first.`
           : tab === "weaker"
             ? `Keywords you both rank for, where they rank higher than ${gap.site}.`
-            : `Sites that link to them and not to ${gap.site}: outreach candidates, the ones linking to more of them first.`}
+            : `Sites that link to them and not to ${gap.site}: outreach candidates, the ones linking to more of them first.${gap.spamHidden ? ` ${gap.spamHidden} spammy sites hidden.` : ""}`}
         {gap.failed.length ? ` Couldn't load: ${gap.failed.join(", ")}.` : null}
       </p>
       {tab === "links" ? (
@@ -234,7 +267,9 @@ export function GapResults({
         <DataGrid
           label={tab === "weaker" ? "Weaker keywords" : "Missing keywords"}
           columns={keywordColumns}
-          rows={keywords}
+          rows={sortKeywords(keywords, sort)}
+          sort={sort}
+          onSort={onSort}
           getRowId={(row) => row.keyword}
         />
       ) : (

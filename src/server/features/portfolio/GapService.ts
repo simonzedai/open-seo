@@ -19,6 +19,9 @@ import { AppError } from "@/server/lib/errors";
 const REFRESH_MS = 30 * 24 * 60 * 60 * 1000;
 const ROWS = 100;
 export const MAX_GAP_COMPETITORS = 3;
+// DataForSEO's spam score runs 0–100. Sites from here are no outreach target,
+// and they crowd the top of the list: they link to everyone.
+const SPAM_LIMIT = 30;
 
 const serpElementSchema = z
   .object({ rank_group: z.number().nullish(), url: z.string().nullish() })
@@ -274,8 +277,13 @@ export const GapService = {
         linksTo: string[];
       }
     >();
+    const spam = new Set<string>();
     for (const { domain, gap } of gaps) {
       for (const link of gap.links) {
+        if ((link.spamScore ?? 0) >= SPAM_LIMIT) {
+          spam.add(link.domain);
+          continue;
+        }
         const row = linksByDomain.get(link.domain);
         if (row) row.linksTo.push(domain);
         else
@@ -302,6 +310,7 @@ export const GapService = {
         [(row) => row.linksTo.length, "desc"],
         [(row) => row.rank ?? 0, "desc"],
       ),
+      spamHidden: spam.size,
       failed,
     };
   },
