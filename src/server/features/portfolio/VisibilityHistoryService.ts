@@ -2,9 +2,12 @@ import { env } from "cloudflare:workers";
 import { sortBy } from "remeda";
 import { z } from "zod";
 import { ProjectContextRepository } from "@/server/features/project-context/repositories/ProjectContextRepository";
+// oxlint-disable-next-line openseo/billing-imports -- self-host only, which pays DataForSEO directly
 import { fetchBacklinksHistory } from "@/server/lib/dataforseo/backlinks";
+// oxlint-disable-next-line openseo/billing-imports -- self-host only, which pays DataForSEO directly
 import { dataforseoPost } from "@/server/lib/dataforseo/core";
 import { assertOk, parseTaskItems } from "@/server/lib/dataforseo/envelope";
+// oxlint-disable-next-line openseo/billing-imports -- self-host only, which pays DataForSEO directly
 import { fetchDomainRankOverview } from "@/server/lib/dataforseo/labs";
 
 // Monthly Google visibility for a site and its competitors, plus the site's

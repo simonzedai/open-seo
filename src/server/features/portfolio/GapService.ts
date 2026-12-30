@@ -3,6 +3,7 @@ import { sortBy } from "remeda";
 import { z } from "zod";
 import { CompetitorSuggestionService } from "@/server/features/portfolio/CompetitorSuggestionService";
 import { ProjectContextRepository } from "@/server/features/project-context/repositories/ProjectContextRepository";
+// oxlint-disable-next-line openseo/billing-imports -- self-host only, which pays DataForSEO directly
 import { dataforseoPost } from "@/server/lib/dataforseo/core";
 import { assertOk, parseTaskItems } from "@/server/lib/dataforseo/envelope";
 import { normalizeDomainInput } from "@/server/lib/domainUtils";

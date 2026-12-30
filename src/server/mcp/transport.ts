@@ -1,9 +1,11 @@
+import { canWorkInProjects } from "@/lib/org-permissions";
 import { createMcpHandler } from "agents/mcp/server";
 import {
   hostHeaderValidationResponse,
   isLegacyRequest,
   localhostAllowedHostnames,
   localhostAllowedOrigins,
+  type McpServer,
   originValidationResponse,
   WebStandardStreamableHTTPServerTransport,
 } from "@modelcontextprotocol/server";
@@ -14,15 +16,14 @@ import { resolveLocalNoAuthContext } from "@/middleware/ensure-user/delegated";
 import {
   createWorkersOAuthMcpProps,
   hostedWorkersOAuthMcpPropsSchema,
+  isRetiredGrant,
   MCP_AUTH_CONTEXT_PROP,
   MCP_ROUTE,
-  type McpProps,
 } from "@/server/mcp/context";
 import { getPublicOrigin } from "@/server/mcp/public-origin";
 import { createOpenSeoMcpServer } from "@/server/mcp/server";
 import { supportsMcpApps } from "@/server/mcp/ui-capabilities";
 import { AuthRepository } from "@/server/auth/repositories/AuthRepository";
-import { GuestAccountRepository } from "@/server/auth/repositories/GuestAccountRepository";
 import { describeError } from "@/server/lib/errors";
 
 // Mirrors the agents SDK's DEFAULT_CORS_OPTIONS so legacy responses carry the
@@ -81,8 +82,7 @@ function validateLegacyRequest(
 
 async function handleLegacyJsonRequest(
   request: Request,
-  props: McpProps,
-  supportsApps: boolean,
+  createServer: () => McpServer,
 ) {
   if (request.method !== "POST") {
     return withMcpCors(
@@ -105,7 +105,7 @@ async function handleLegacyJsonRequest(
   // before the request completes. JSON mode silently drops server-to-client
   // requests (sampling/elicitation) and would hang the buffered response —
   // no OpenSEO tool issues them.
-  const server = createOpenSeoMcpServer(props, supportsApps);
+  const server = createServer();
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -128,25 +128,21 @@ async function handleLegacyJsonRequest(
 // derived from the request's own Host would accept a DNS-rebinding page
 // trivially. Non-browser MCP clients send no Origin and are unaffected either
 // way.
-function createRequestHandler(
-  props: McpProps,
-  supportsApps: boolean,
+export function createRequestHandler(
+  createServer: () => McpServer,
   allowedOriginHostnames?: string[],
 ) {
-  const modernHandler = createMcpHandler(
-    () => createOpenSeoMcpServer(props, supportsApps),
-    {
-      route: MCP_ROUTE,
-      allowedOriginHostnames,
-      legacy: "reject",
-      // MCP serving is strictly stateless: no notification is ever published,
-      // so refuse subscriptions/listen outright (in-band -32603 before the
-      // ack). The SSE streams it would otherwise hold open pin isolates for
-      // hours and turn every isolate death into a burst of exceededMemory
-      // request outcomes (EVE-95).
-      maxSubscriptions: 0,
-    },
-  );
+  const modernHandler = createMcpHandler(createServer, {
+    route: MCP_ROUTE,
+    allowedOriginHostnames,
+    legacy: "reject",
+    // MCP serving is strictly stateless: no notification is ever published,
+    // so refuse subscriptions/listen outright (in-band -32603 before the
+    // ack). The SSE streams it would otherwise hold open pin isolates for
+    // hours and turn every isolate death into a burst of exceededMemory
+    // request outcomes (EVE-95).
+    maxSubscriptions: 0,
+  });
 
   return async (request: Request, env: unknown, ctx: ExecutionContext) => {
     if (request.method === "OPTIONS") {
@@ -160,31 +156,7 @@ function createRequestHandler(
     }
 
     const rejection = validateLegacyRequest(request, allowedOriginHostnames);
-    return rejection ?? handleLegacyJsonRequest(request, props, supportsApps);
-  };
-}
-
-// A guest's token keeps naming the guest after someone signs up or signs in
-// in the browser that connected it (claimGuestFromCookie). The guest user is
-// deleted then and its organization is the claiming account's, so the token
-// acts as that account and the agent keeps working without a reconnect.
-async function actAsClaimingUser<
-  Context extends {
-    userId: string;
-    userEmail: string;
-    guestClaimToken?: string;
-  },
->(authContext: Context): Promise<Context> {
-  if (!authContext.guestClaimToken) return authContext;
-  const claimer = await GuestAccountRepository.findClaimingUser(
-    authContext.userId,
-  );
-  if (!claimer) return authContext;
-  return {
-    ...authContext,
-    userId: claimer.userId,
-    userEmail: claimer.email,
-    guestClaimToken: undefined,
+    return rejection ?? handleLegacyJsonRequest(request, createServer);
   };
 }
 
@@ -219,19 +191,22 @@ export async function handleAuthenticatedOpenSeoMcpRequest(
   // is gone the credential is dead, with no fallback to another org. The 401
   // pushes compliant clients back through OAuth, and the new grant binds to
   // whichever org is active at that consent.
-  const authContext = await actAsClaimingUser(
-    result.data[MCP_AUTH_CONTEXT_PROP],
-  );
+  const authContext = result.data[MCP_AUTH_CONTEXT_PROP];
+  // A former guest grant can never act as its claimant.
   // The uncaught exception log shows drizzle's "Failed query" message only;
   // the database error that caused it lives on error.cause.
-  const membership = await AuthRepository.getMembership(
-    authContext.userId,
-    authContext.organizationId,
-  ).catch((error: unknown) => {
-    console.error(`mcp.auth membership lookup failed: ${describeError(error)}`);
-    throw error;
-  });
-  if (!membership) {
+  const membership = isRetiredGrant(props)
+    ? null
+    : await AuthRepository.getMembership(
+        authContext.userId,
+        authContext.organizationId,
+      ).catch((error: unknown) => {
+        console.error(
+          `mcp.auth membership lookup failed: ${describeError(error)}`,
+        );
+        throw error;
+      });
+  if (!membership || !canWorkInProjects(membership.role)) {
     return new Response("Organization access revoked", {
       status: 401,
       headers: { "WWW-Authenticate": 'Bearer error="invalid_token"' },
@@ -251,10 +226,11 @@ export async function handleAuthenticatedOpenSeoMcpRequest(
     // ServerContext.http.req. Display only (report attribution).
     userAgent: request.headers.get("user-agent") ?? undefined,
   });
-  return createRequestHandler(requestProps, await supportsMcpApps(request), [
-    hostedUrl.hostname,
-    SURFMIND_CHROME_EXTENSION_HOSTNAME,
-  ])(request, env, ctx);
+  const supportsApps = await supportsMcpApps(request);
+  return createRequestHandler(
+    () => createOpenSeoMcpServer(requestProps, supportsApps),
+    [hostedUrl.hostname, SURFMIND_CHROME_EXTENSION_HOSTNAME],
+  )(request, env, ctx);
 }
 
 export async function handleSelfHostedOpenSeoMcpRequest(
@@ -280,9 +256,8 @@ export async function handleSelfHostedOpenSeoMcpRequest(
     userAgent: request.headers.get("user-agent") ?? undefined,
   });
 
-  return createRequestHandler(props, await supportsMcpApps(request))(
-    request,
-    env,
-    ctx,
-  );
+  const supportsApps = await supportsMcpApps(request);
+  return createRequestHandler(() =>
+    createOpenSeoMcpServer(props, supportsApps),
+  )(request, env, ctx);
 }

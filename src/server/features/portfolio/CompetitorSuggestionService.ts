@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+// oxlint-disable-next-line openseo/billing-imports -- self-host only, which pays DataForSEO directly
 import { dataforseoPost } from "@/server/lib/dataforseo/core";
 import { assertOk, parseTaskItems } from "@/server/lib/dataforseo/envelope";
 

@@ -2,20 +2,14 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { sortBy } from "remeda";
 import { ChartLineIcon, WarningIcon } from "@phosphor-icons/react";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { Seg, fmtInt } from "@/client/components/optic";
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from "@/client/components/ui/chart";
 import {
   DashPanel,
   Ghost,
   PanelError,
 } from "@/client/features/dashboard/parts";
 import { Legend, TrendLines } from "@/client/features/dashboard/TrendLines";
+import { VisibilityLines } from "@/client/features/portfolio/VisibilityLines";
 import { getVisibilityHistory } from "@/serverFunctions/portfolio";
 
 type History = Awaited<ReturnType<typeof getVisibilityHistory>>;
@@ -151,20 +145,6 @@ function HistoryCharts({ history }: { history: History }) {
     history.visibility.some((v) => v.domain === domain),
   );
 
-  // Recharts keys by position (d0, d1, …): domains contain dots, which CSS
-  // custom properties named after them can't.
-  const config: ChartConfig = Object.fromEntries(
-    lines.map((domain, index) => [
-      `d${index}`,
-      {
-        label: domain,
-        color:
-          index === 0
-            ? "var(--o-dash-c1)"
-            : COMPETITOR_COLORS[(index - 1) % COMPETITOR_COLORS.length],
-      },
-    ]),
-  );
   const months = sortBy(
     [
       ...new Set(
@@ -173,17 +153,19 @@ function HistoryCharts({ history }: { history: History }) {
     ],
     (month) => month,
   );
-  const data = months.map((month) => ({
-    month: monthLabel(month),
-    ...Object.fromEntries(
-      lines.map((domain, index) => [
-        `d${index}`,
-        history.visibility
-          .find((v) => v.domain === domain)
-          ?.months.find((m) => m.month === month)?.[metric] ?? null,
-      ]),
-    ),
-  }));
+  const chartLines = lines.map((domain, index) => {
+    const own = history.visibility.find((v) => v.domain === domain);
+    return {
+      label: domain,
+      color:
+        index === 0
+          ? "var(--o-dash-c1)"
+          : COMPETITOR_COLORS[(index - 1) % COMPETITOR_COLORS.length],
+      values: months.map(
+        (month) => own?.months.find((m) => m.month === month)?.[metric] ?? null,
+      ),
+    };
+  });
 
   const toggle = (domain: string) =>
     setShown((current) =>
@@ -204,25 +186,12 @@ function HistoryCharts({ history }: { history: History }) {
           options={METRICS}
         />
       </div>
-      {data.length ? (
-        <ChartContainer config={config} className="h-64">
-          <LineChart data={data} margin={{ left: 4, right: 12, top: 8 }}>
-            <CartesianGrid vertical={false} />
-            <XAxis dataKey="month" tickLine={false} axisLine={false} />
-            <YAxis tickLine={false} axisLine={false} width={44} />
-            <ChartTooltip content={<ChartTooltipContent />} />
-            {lines.map((_, index) => (
-              <Line
-                key={index}
-                dataKey={`d${index}`}
-                stroke={`var(--color-d${index})`}
-                strokeWidth={index === 0 ? 3 : 1.5}
-                dot={false}
-                connectNulls
-              />
-            ))}
-          </LineChart>
-        </ChartContainer>
+      {months.length ? (
+        <VisibilityLines
+          months={months.map(monthLabel)}
+          lines={chartLines}
+          label={`Google visibility of ${lines.join(", ")} by month`}
+        />
       ) : (
         <div className="o-dash-chart-empty">
           No Google visibility data for this site yet.
@@ -237,7 +206,7 @@ function HistoryCharts({ history }: { history: History }) {
             <DomainToggle
               key={c.domain}
               domain={c.domain}
-              color={index > 0 ? config[`d${index}`]?.color : undefined}
+              color={index > 0 ? chartLines[index].color : undefined}
               on={index > 0}
               onToggle={() => toggle(c.domain)}
               title={`${fmtInt(latest(c.months, metric))} last month`}

@@ -18,7 +18,10 @@ import { LocalSeoRepository } from "@/server/features/local-seo/repositories/Loc
 import { listProjects } from "@/server/features/projects/services/projects";
 import { SocialService } from "@/server/features/portfolio/SocialService";
 import { RankTrackingRepository } from "@/server/features/rank-tracking/repositories/RankTrackingRepository";
-import { Ga4ReportError } from "@/server/lib/ga4Errors";
+import {
+  ANALYTICS_RECONNECT_CODES,
+  AnalyticsReportError,
+} from "@/server/lib/analyticsErrors";
 import { LocalScanStatus } from "@/shared/local-seo";
 
 // The "All sites" page: one row of headline numbers per project, from data the
@@ -133,10 +136,8 @@ async function getOrganic(
     };
   } catch (error) {
     if (
-      error instanceof Ga4ReportError &&
-      (error.code === "ga4_not_connected" ||
-        error.code === "ga4_reconnect_required" ||
-        error.code === "ga4_property_inaccessible")
+      error instanceof AnalyticsReportError &&
+      ANALYTICS_RECONNECT_CODES.has(error.code)
     )
       return null;
     throw error;

@@ -41,13 +41,6 @@ minimumReleaseAgeExclude:
   - "@tanstack/start-server-core@1.169.39"
   - "@tanstack/start-storage-context@1.167.36"
   - "@tanstack/store@0.11.2"
-  # TEMPORARY (remove after 2026-09-05): the chat-agent framework upgrade
-  # (@cloudflare/think 0.17.0, agents 0.22.0) was published 2026-08-27 —
-  # hours shy of the 8-day window. Needed for the unconditional
-  # durable-chat-recovery release that SAM's OOM guard (`onChatRecovery`
-  # returning `{ continue: false }`) is written against.
-  - "@cloudflare/think"
-  - "agents"
   # TEMPORARY (remove after 2026-08-15): workers-oauth-provider 0.10.2 was
   # published 2026-08-07; needed for the MCP SDK v2 migration plus the
   # ChatGPT DCR client-auth-negotiation fix.
@@ -124,6 +117,10 @@ overrides:
 # that actually succeeded. Fixed upstream in 1.0.0-rc; drop on upgrade.
 patchedDependencies:
   "@distilled.cloud/cloudflare@0.28.2": patches/@distilled.cloud__cloudflare@0.28.2.patch
+  # A cancelled Worker request can strand a pending entry or manifest load
+  # for every later request. Cache completed values only. Drop once we ship
+  # the upstream fix for https://github.com/TanStack/router/issues/8951.
+  "@tanstack/start-server-core@1.169.39": patches/@tanstack__start-server-core@1.169.39.patch
   # Two independent fixes in one file (pnpm allows one patch per version):
   # - Workers/WorkerProvider.js: the custom-domain zone lookup read only the
   #   first page (20 zones), so a CUSTOM_DOMAIN on a larger account failed with

@@ -1,6 +1,7 @@
 import { env } from "cloudflare:workers";
 import { sortBy } from "remeda";
 import { z } from "zod";
+// oxlint-disable-next-line openseo/billing-imports -- self-host only, which pays DataForSEO directly
 import { fetchReferringDomains } from "@/server/lib/dataforseo/backlinks";
 import { normalizeDomainInput } from "@/server/lib/domainUtils";
 
